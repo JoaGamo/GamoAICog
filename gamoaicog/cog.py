@@ -37,7 +37,7 @@ from .hindsight import HindsightClient, memory_item
 from .media import MediaPipeline
 from .models import ChatMessage
 from .settings import Settings
-from .trigger import is_command_like, should_reply
+from .trigger import is_command_like, should_reply, is_addressed
 
 log = logging.getLogger("red.gamoai")
 
@@ -133,6 +133,7 @@ class GamoAICog(commands.Cog):
             "enabled": True,
             "channels": [],
             "chance": 0.2,
+            "chance_addressed": 1.0,
             "cooldown": 30.0,
             "buffer_count": 15,
             "buffer_idle": 180.0,
@@ -438,6 +439,7 @@ class GamoAICog(commands.Cog):
         channel_id = message.channel.id
         mention = self._is_mention(message, bot_user)
         reply = self._is_reply_to_bot(message, bot_user)
+        addressed = is_addressed(message.content)
         async with self.manager.lock(channel_id):
             decision = should_reply(
                 is_bot=message.author.bot,
@@ -449,7 +451,9 @@ class GamoAICog(commands.Cog):
                 blocked_topic=False,
                 is_mention=mention,
                 is_reply=reply,
+                is_addressed=addressed,
                 chance=float(cfg["chance"]),
+                chance_addressed=float(cfg["chance_addressed"]),
                 remaining=self.manager.cooldown_remaining(channel_id, float(cfg["cooldown"])),
             )
             log.info(
@@ -560,6 +564,7 @@ class GamoAICog(commands.Cog):
     (config_recall_budget, config_recall_budget_set, config_recall_budget_get) = _cfg_commands["recall_budget"]
     (config_recall_limit, config_recall_limit_set, config_recall_limit_get) = _cfg_commands["recall_limit"]
     (config_chance, config_chance_set, config_chance_get) = _cfg_commands["chance"]
+    (config_chance_addressed, config_chance_addressed_set, config_chance_addressed_get) = _cfg_commands["chance_addressed"]
     (config_cooldown, config_cooldown_set, config_cooldown_get) = _cfg_commands["cooldown"]
     (config_buffer_count, config_buffer_count_set, config_buffer_count_get) = _cfg_commands["buffer_count"]
     (config_buffer_idle, config_buffer_idle_set, config_buffer_idle_get) = _cfg_commands["buffer_idle"]

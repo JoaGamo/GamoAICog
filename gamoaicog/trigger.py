@@ -3,8 +3,25 @@
 from __future__ import annotations
 
 import random
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+
+_BOT_NAME_PATTERN = re.compile(
+    r"(?i)\b(gamobot|gamoai|gamoia)\b"
+)
+_BOT_START_END_PATTERN = re.compile(
+    r"(?i)(?:^\s*bot\b|\bbot\s*[.,?!¡¿]*$)"
+)
+
+def is_addressed(text: str) -> bool:
+    """Check if the message is addressed to the bot via name variations.
+
+    Matches 'gamobot', 'gamoai', 'gamoia' anywhere, and 'bot' only at the start or end.
+    """
+    if not text:
+        return False
+    return bool(_BOT_NAME_PATTERN.search(text) or _BOT_START_END_PATTERN.search(text))
 
 
 def is_command_like(text: str, prefixes: Iterable[str]) -> bool:
@@ -40,7 +57,9 @@ def should_reply(
     blocked_topic: bool = False,
     is_mention: bool = False,
     is_reply: bool = False,
+    is_addressed: bool = False,
     chance: float = 0.2,
+    chance_addressed: float = 1.0,
     remaining: float = 0.0,
     rng=None,
 ) -> TriggerResult:
@@ -67,6 +86,11 @@ def should_reply(
         return TriggerResult(True, "reply")
     if remaining > 0:
         return TriggerResult(False, "cooldown")
+    if is_addressed:
+        if chance_addressed <= 0:
+            return TriggerResult(False, "chance-zero-addressed")
+        draw = rng() if rng is not None else random.random()
+        return TriggerResult(draw < chance_addressed, "addressed")
     if chance <= 0:
         return TriggerResult(False, "chance-zero")
     draw = rng() if rng is not None else random.random()
