@@ -2,7 +2,7 @@
 
 import pytest
 
-from gamoaicog.trigger import TriggerResult, cooldown_remaining, is_command_like, should_reply
+from gamoaicog.trigger import TriggerResult, cooldown_remaining, is_command_like, should_reply, is_addressed
 
 BASE = {
     "is_bot": False,
@@ -96,3 +96,40 @@ def test_cooldown_blocks_only_non_forced_turns():
     assert should_reply(**BASE, remaining=0.5, chance=1.0, rng=lambda: 0.0) == TriggerResult(
         False, "cooldown"
     )
+
+
+def test_is_addressed():
+    assert is_addressed("gamoai how are you") is True
+    assert is_addressed("hola gamoia") is True
+    assert is_addressed("gamobot status") is True
+    # 'bot' at the start
+    assert is_addressed("bot hola") is True
+    # 'bot' at the end
+    assert is_addressed("hola bot") is True
+    assert is_addressed("hola bot?") is True
+    # 'bot' in the middle should NOT trigger (since rule is starting/ending for bot)
+    assert is_addressed("hola bot que tal") is False
+    assert is_addressed("") is False
+
+
+def test_should_reply_addressed():
+    # Cooldown should still block
+    assert should_reply(**BASE, is_addressed=True, remaining=0.5, chance_addressed=1.0) == TriggerResult(
+        False, "cooldown"
+    )
+    # When not on cooldown and chance is 100%, it should trigger
+    assert should_reply(**BASE, is_addressed=True, chance_addressed=1.0, rng=lambda: 0.99) == TriggerResult(
+        True, "addressed"
+    )
+    # When chance_addressed is 0%, it shouldn't trigger
+    assert should_reply(**BASE, is_addressed=True, chance_addressed=0.0) == TriggerResult(
+        False, "chance-zero-addressed"
+    )
+    # With a specific chance_addressed
+    assert should_reply(**BASE, is_addressed=True, chance_addressed=0.5, rng=lambda: 0.4) == TriggerResult(
+        True, "addressed"
+    )
+    assert should_reply(**BASE, is_addressed=True, chance_addressed=0.5, rng=lambda: 0.6) == TriggerResult(
+        False, "addressed"
+    )
+

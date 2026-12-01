@@ -128,6 +128,11 @@ BEHAVIOR_SETTINGS: tuple[SettingSpec, ...] = (
         description="Chance de respuesta random, en porcentaje (0-100).",
     ),
     SettingSpec(
+        key="chance_addressed", name="chance-addressed", example="100", kind="float",
+        minimum=0, maximum=100, scale=100,
+        description="Chance de respuesta cuando se lo nombra, en porcentaje (0-100).",
+    ),
+    SettingSpec(
         key="cooldown", name="cooldown", example="30", kind="float", minimum=0,
         description="Cooldown por canal, en segundos.",
     ),
