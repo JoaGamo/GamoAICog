@@ -42,7 +42,7 @@ ENV_SETTINGS: tuple[SettingSpec, ...] = (
     SettingSpec(
         key="llm_endpoint", env="LLM_ENDPOINT", name="endpoint",
         aliases=("llm_endpoint", "chat-endpoint"),
-        example="http://localhost", url=True,
+        example="http://localhost", url=True,  # lint-allow-internal-url: doc example
         description="Endpoint chat (gamoaibot API de Hermes).",
     ),
     SettingSpec(
@@ -58,7 +58,7 @@ ENV_SETTINGS: tuple[SettingSpec, ...] = (
     ),
     SettingSpec(
         key="vision_endpoint", env="VISION_ENDPOINT", name="vision-endpoint",
-        aliases=("vision_endpoint",), example="http://localhost", url=True,
+        aliases=("vision_endpoint",), example="http://localhost", url=True,  # lint-allow-internal-url: doc example
         description="Endpoint multimodal; vacío usa el endpoint chat.",
     ),
     SettingSpec(
@@ -80,7 +80,7 @@ ENV_SETTINGS: tuple[SettingSpec, ...] = (
     SettingSpec(
         key="hindsight_api_url", env="HINDSIGHT_API_URL", name="hindsight-url",
         aliases=("hindsight_api_url", "hindsight-endpoint"),
-        example="http://localhost:8888", url=True,
+        example="http://localhost:8888", url=True,  # lint-allow-internal-url: doc example
         description="URL base de la API REST de Hindsight.",
     ),
     SettingSpec(
@@ -118,6 +118,11 @@ ENV_SETTINGS: tuple[SettingSpec, ...] = (
         key="recall_limit", env="RECALL_LIMIT", name="recall-limit",
         aliases=("recall_limit",), example="5", kind="int", minimum=1,
         description="Máximo de recuerdos inyectados por bank.",
+    ),
+    SettingSpec(
+        key="session_idle_hours", env="SESSION_IDLE_HOURS", name="session-idle-hours",
+        aliases=("session_idle_hours",), example="12", kind="float", minimum=0.1,
+        description="Horas de inactividad del canal antes de rotar la sesión de Hermes.",
     ),
 )
 

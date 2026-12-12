@@ -9,14 +9,17 @@ class HermesError(RuntimeError):
     pass
 
 
-def session_ids(guild_id: int, channel_id: int) -> tuple[str, str]:
+def session_ids(guild_id: int, channel_id: int, suffix: str | None = None) -> tuple[str, str]:
     """Channel-scoped session ID and stable key.
 
     Per-user IDs would split one visible channel conversation into separate
     transcripts; bank identity is handled independently by the cog.
     """
+    session_id = f"discord-{guild_id}-{channel_id}"
+    if suffix:
+        session_id = f"{session_id}-{suffix}"
     return (
-        f"discord-{guild_id}-{channel_id}",
+        session_id,
         f"discord:{guild_id}:{channel_id}",
     )
 
@@ -71,8 +74,12 @@ class HermesClient:
         model: str | None = None,
         timeout: float | None = None,
         reasoning_effort: str | None = None,
+        session_id: str | None = None,
+        session_key: str | None = None,
     ) -> str:
-        session_id, session_key = session_ids(guild_id, channel_id)
+        default_session_id, default_session_key = session_ids(guild_id, channel_id)
+        session_id = session_id or default_session_id
+        session_key = session_key or default_session_key
         payload = {
             "model": model or self.model,
             "messages": messages,
