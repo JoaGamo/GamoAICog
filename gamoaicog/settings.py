@@ -35,7 +35,7 @@ class Settings:
     vision_api_key: str = ""
     vision_model: str = ""
     reasoning_effort: str = ""
-    hindsight_api_url: str = "http://localhost:8888"
+    hindsight_api_url: str = "http://localhost:8888"  # lint-allow-internal-url: local default
     hindsight_api_key: str = ""
     hindsight_timeout: float = 30.0
     hermes_timeout: float = 120.0
@@ -43,6 +43,7 @@ class Settings:
     media_max_bytes: int = 20 * 1024 * 1024
     recall_budget: str = "mid"
     recall_limit: int = 5
+    session_idle_hours: float = 12.0
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
@@ -63,7 +64,7 @@ class Settings:
             vision_api_key=get("VISION_API_KEY"),
             vision_model=get("VISION_MODEL"),
             reasoning_effort=get("REASONING_EFFORT"),
-            hindsight_api_url=get("HINDSIGHT_API_URL", "http://localhost:8888"),
+            hindsight_api_url=get("HINDSIGHT_API_URL", "http://localhost:8888"),  # lint-allow-internal-url: local default
             hindsight_api_key=get("HINDSIGHT_API_KEY"),
             hindsight_timeout=_float(e, "HINDSIGHT_TIMEOUT", 30.0),
             hermes_timeout=_float(e, "HERMES_TIMEOUT", 120.0),
@@ -71,6 +72,7 @@ class Settings:
             media_max_bytes=_int(e, "MEDIA_MAX_BYTES", 20 * 1024 * 1024),
             recall_budget=get("RECALL_BUDGET", "mid"),
             recall_limit=_int(e, "RECALL_LIMIT", 5),
+            session_idle_hours=_float(e, "SESSION_IDLE_HOURS", 12.0),
         )
 
     def with_vision_fallback(self) -> "Settings":

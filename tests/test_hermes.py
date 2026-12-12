@@ -59,9 +59,20 @@ def test_reply_sends_reasoning_effort_only_on_vision_turns():
     async def run():
         class Channel:
             typing = None
+            id = 2
 
             def __init__(self):
                 self.sent = []
+
+            def history(self, before=None, limit=None):
+                """Mock Discord channel.history for tests"""
+                class History:
+                    def __aiter__(self):
+                        async def gen():
+                            if False:
+                                yield None
+                        return gen()
+                return History()
 
             async def send(self, text):
                 self.sent.append(text)
@@ -85,6 +96,10 @@ def test_reply_sends_reasoning_effort_only_on_vision_turns():
             def mark_reply(self, channel_id):
                 pass
 
+            def session_ids(self, channel_id, guild_id):
+                from gamoaicog.hermes import session_ids
+                return session_ids(guild_id, channel_id)
+
         text_client, vision_client = Client(), Client()
         cog: Any = object.__new__(GamoAICog)
         cog._hermes = text_client
@@ -98,7 +113,7 @@ def test_reply_sends_reasoning_effort_only_on_vision_turns():
         async def no_recall(_message):
             return "", ""
 
-        async def no_retain(*_args):
+        async def no_retain(*_args, **_kwargs):
             return None
 
         cog._recall = no_recall

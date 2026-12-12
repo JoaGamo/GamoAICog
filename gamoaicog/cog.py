@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
 import aiohttp
@@ -39,7 +40,7 @@ from .models import ChatMessage
 from .settings import Settings
 from .trigger import is_command_like, should_reply, is_addressed
 
-log = logging.getLogger("red.gamoai")
+log = logging.getLogger("red.gamoai")  # lint-allow-internal-url: logger name, not a URL
 
 CONFIG_IDENTIFIER = 0x47414D4149434F47
 
@@ -190,6 +191,7 @@ class GamoAICog(commands.Cog):
         cfg = await self.config.all()
         self.settings = apply_overrides(Settings.from_env(), cfg)
         self.manager.set_thresholds(int(cfg["buffer_count"]), float(cfg["buffer_idle"]))
+        self.manager.set_session_idle_seconds(self.settings.session_idle_hours * 3600.0)
         assert self._session is not None
         self._hindsight = HindsightClient(
             self.settings.hindsight_api_url,
@@ -292,12 +294,33 @@ class GamoAICog(commands.Cog):
             prefixes = (prefixes,)
         return is_command_like(message.content, prefixes)
 
-    def _system_prompt(self, user_context: str, guild_context: str) -> str:
+    async def _recent_history(self, source: discord.Message, limit: int = 20) -> list[str]:
+        """Oldest-first list of recent user messages (excluding the trigger)."""
+        entries: list[str] = []
+        try:
+            async for message in source.channel.history(before=source, limit=limit):
+                if message.author.bot or message.webhook_id is not None:
+                    continue
+                text = (message.content or "").strip()
+                if not text:
+                    continue
+                entries.append(f"[@{message.author.display_name}|{message.author.id}] {text}")
+        except Exception:
+            log.exception("Recent history fetch failed for channel %s", getattr(source.channel, "id", None))
+        entries.reverse()
+        return entries
+
+    def _system_prompt(self, user_context: str, guild_context: str, recent: Sequence[str] | None = None) -> str:
         parts = [SOUL]
         if user_context:
             parts.append("Memoria de esta persona en este servidor:\n" + user_context)
         if guild_context:
             parts.append("Contexto del servidor:\n" + guild_context)
+        if recent:
+            parts.append(
+                "Últimos mensajes del canal (orden cronológico; el trigger es el último de todo):\n"
+                + "\n".join(recent)
+            )
         parts.append("Respondé solo el mensaje; no expliques tu razonamiento ni tu memoria.")
         return "\n\n".join(parts)
 
@@ -330,13 +353,20 @@ class GamoAICog(commands.Cog):
             HindsightClient.format_context(guild_results, "Memoria del servidor"),
         )
 
-    async def _retain_turn(self, message: ChatMessage, reply: str) -> None:
+    async def _retain_turn(
+        self, message: ChatMessage, reply: str, session_id: str | None = None
+    ) -> None:
         if self._hindsight is None or not self.settings.hindsight_enabled:
             return
         content = f"{message.attributed_text()}\nGamoAI: {reply}"
         document_id = f"discord-{message.guild_id}-{message.channel_id}-{message.message_id}"
         tags_user = scope_tags(message.guild_id, message.channel_id, message.author_id, SOURCE_REPLY)
         tags_guild = scope_tags(message.guild_id, message.channel_id, None, SOURCE_REPLY)
+        if session_id:
+            # Tag the turn with the transcript it belongs to, so rotated
+            # sessions stay distinguishable inside the same Hindsight bank.
+            tags_user.append(f"session:{session_id}")
+            tags_guild.append(f"session:{session_id}")
         try:
             await asyncio.gather(
                 self._hindsight.retain(
@@ -437,6 +467,7 @@ class GamoAICog(commands.Cog):
         )
 
         channel_id = message.channel.id
+        self.manager.touch(channel_id)
         mention = self._is_mention(message, bot_user)
         reply = self._is_reply_to_bot(message, bot_user)
         addressed = is_addressed(message.content)
@@ -487,17 +518,21 @@ class GamoAICog(commands.Cog):
     async def _reply(self, source: discord.Message, chat_message: ChatMessage) -> None:
         assert self._media is not None
         user_context, guild_context = await self._recall(chat_message)
+        recent = await self._recent_history(source)
         media = await self._media.prepare(source)
         image_parts = [item.as_image_part() for item in media if item.is_image and item.data_b64]
         notes = MediaPipeline.extra_context(chat_message.text, media)
         text = chat_message.attributed_text() + (f"\n{notes}" if notes else "")
-        system_prompt = self._system_prompt(user_context, guild_context)
+        system_prompt = self._system_prompt(user_context, guild_context, recent)
         use_vision = bool(image_parts)
         client = (self._hermes_vision or self._hermes) if use_vision else self._hermes
         if client is None or not self.settings.ai_enabled:
             return
         model = self.settings.vision_model if use_vision else self.settings.llm_model
         messages = HermesClient.build_messages(system_prompt, text, image_parts)
+        session_id, session_key = self.manager.session_ids(
+            chat_message.channel_id, chat_message.guild_id
+        )
         typing = getattr(source.channel, "typing", None)
         if typing is not None:
             async with typing():
@@ -507,6 +542,8 @@ class GamoAICog(commands.Cog):
                     channel_id=chat_message.channel_id,
                     model=model,
                     reasoning_effort=self.settings.reasoning_effort if use_vision else None,
+                    session_id=session_id,
+                    session_key=session_key,
                 )
         else:
             reply = await client.chat(
@@ -515,6 +552,8 @@ class GamoAICog(commands.Cog):
                 channel_id=chat_message.channel_id,
                 model=model,
                 reasoning_effort=self.settings.reasoning_effort if use_vision else None,
+                session_id=session_id,
+                session_key=session_key,
             )
         if not reply:
             return
@@ -525,7 +564,7 @@ class GamoAICog(commands.Cog):
             chat_message.channel_id, len(reply), model,
         )
         self.manager.mark_reply(chat_message.channel_id)
-        await self._retain_turn(chat_message, reply)
+        await self._retain_turn(chat_message, reply, session_id=session_id)
 
     # ------------------------------------------------------------------ commands
 
@@ -540,7 +579,7 @@ class GamoAICog(commands.Cog):
     async def gamoai_config(self, ctx: commands.Context) -> None:
         """Change any setting by DM. Bot owner only.
 
-        Example: [p]gamoai config endpoint set http://localhost
+        Example: [p]gamoai config endpoint set http://localhost  # lint-allow-internal-url: doc example
         """
         if ctx.invoked_subcommand is None:
             await ctx.send_help(ctx.command)
@@ -563,6 +602,7 @@ class GamoAICog(commands.Cog):
     (config_media_max_bytes, config_media_max_bytes_set, config_media_max_bytes_get) = _cfg_commands["media_max_bytes"]
     (config_recall_budget, config_recall_budget_set, config_recall_budget_get) = _cfg_commands["recall_budget"]
     (config_recall_limit, config_recall_limit_set, config_recall_limit_get) = _cfg_commands["recall_limit"]
+    (config_session_idle_hours, config_session_idle_hours_set, config_session_idle_hours_get) = _cfg_commands["session_idle_hours"]
     (config_chance, config_chance_set, config_chance_get) = _cfg_commands["chance"]
     (config_chance_addressed, config_chance_addressed_set, config_chance_addressed_get) = _cfg_commands["chance_addressed"]
     (config_cooldown, config_cooldown_set, config_cooldown_get) = _cfg_commands["cooldown"]
